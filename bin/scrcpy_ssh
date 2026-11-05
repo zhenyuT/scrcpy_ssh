@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ -d /Applications/scrcpy_ssh.app ]; then
+    exec /usr/bin/open -a /Applications/scrcpy_ssh.app "$@"
+elif [ -d "$HOME/Applications/scrcpy_ssh.app" ]; then
+    exec /usr/bin/open -a "$HOME/Applications/scrcpy_ssh.app" "$@"
+else
+    exec /usr/bin/open -a scrcpy_ssh "$@"
+fi

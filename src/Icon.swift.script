@@ -1,0 +1,17 @@
+import AppKit
+import Foundation
+let folder = URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+for (name,size) in [("icon_16x16",16),("icon_16x16@2x",32),("icon_32x32",32),("icon_32x32@2x",64),("icon_128x128",128),("icon_128x128@2x",256),("icon_256x256",256),("icon_256x256@2x",512),("icon_512x512",512),("icon_512x512@2x",1024)] {
+ let rep=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+ NSGraphicsContext.saveGraphicsState();NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:rep)
+ NSGraphicsContext.current!.cgContext.scaleBy(x:CGFloat(size)/1024,y:CGFloat(size)/1024)
+ let bg=NSBezierPath(roundedRect:NSRect(x:65,y:65,width:894,height:894),xRadius:205,yRadius:205)
+ NSGradient(colors:[NSColor(calibratedRed:0.08,green:0.16,blue:0.24,alpha:1),NSColor(calibratedRed:0.05,green:0.38,blue:0.40,alpha:1)])!.draw(in:bg,angle:45)
+ NSColor(calibratedWhite:1,alpha:0.94).setFill();NSBezierPath(roundedRect:NSRect(x:550,y:230,width:250,height:550),xRadius:48,yRadius:48).fill()
+ NSColor(calibratedRed:0.06,green:0.20,blue:0.25,alpha:1).setFill();NSBezierPath(roundedRect:NSRect(x:570,y:265,width:210,height:480),xRadius:29,yRadius:29).fill()
+ NSColor(calibratedWhite:1,alpha:0.65).setFill();NSBezierPath(roundedRect:NSRect(x:642,y:754,width:67,height:7),xRadius:3,yRadius:3).fill()
+ let arrow=NSBezierPath();arrow.lineWidth=26;arrow.lineCapStyle = .round;arrow.lineJoinStyle = .round;arrow.move(to:NSPoint(x:245,y:590));arrow.line(to:NSPoint(x:471,y:590));arrow.move(to:NSPoint(x:417,y:641));arrow.line(to:NSPoint(x:471,y:590));arrow.line(to:NSPoint(x:417,y:539));NSColor.systemTeal.setStroke();arrow.stroke()
+ let back=NSBezierPath();back.lineWidth=26;back.lineCapStyle = .round;back.lineJoinStyle = .round;back.move(to:NSPoint(x:474,y:480));back.line(to:NSPoint(x:247,y:480));back.move(to:NSPoint(x:302,y:531));back.line(to:NSPoint(x:247,y:480));back.line(to:NSPoint(x:302,y:429));NSColor.white.setStroke();back.stroke()
+ ("SSH" as NSString).draw(at:NSPoint(x:230,y:285),withAttributes:[.font:NSFont.monospacedSystemFont(ofSize:91,weight:.bold),.foregroundColor:NSColor.white])
+ NSGraphicsContext.restoreGraphicsState();try rep.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name+".png"))
+}

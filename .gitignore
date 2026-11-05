@@ -1,0 +1,14 @@
+.DS_Store
+/build/
+/dist/
+/.build/
+*.dSYM/
+*.log
+/resources/adb/*.zip
+/resources/adb/*.part
+__pycache__/
+*.pyc
+/.ssh/
+/servers.json
+/.env
+/.env.*
