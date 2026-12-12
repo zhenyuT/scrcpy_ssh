@@ -178,19 +178,71 @@ final class ConnectionManager {
             ports(portDetails,c);log(portDetails+"\nSSH 隧道已就绪，正在打开投屏…\n",c)
             var env=environment(c);env["ADB_SERVER_SOCKET"]="tcp:127.0.0.1:\(localADB)"
 
-            var options = ["--serial",device.serial,"--force-adb-forward","--port=\(rp)","--tunnel-port=\(localVideo)","--video-bit-rate=\(p.bitrate)M","--window-title=scrcpy_ssh · \(p.name) · \(device.model)"]
-            if p.maxSize > 0 { options.append("--max-size=\(p.maxSize)") }
-            if !p.audio { options.append("--no-audio") }
-            let videoOutput = OutputBuffer()
-            let video = try process(scrcpy,options,env,c,videoOutput,true);mirror = video.0
-            state("已连接 · \(device.model)",true,c)
-            while video.0.isRunning {
-                if c.cancelled { video.0.terminate();break }
-                if !pair.0.isRunning { video.0.terminate();throw ClientError.message("SSH 连接已中断，请重新连接。") }
-                Thread.sleep(forTimeInterval:0.15)
+            func runMirror(_ extraOptions:[String], maxSizeOverride:Int? = nil) throws -> (Int32,String,TimeInterval) {
+                var options = ["--serial",device.serial,"--force-adb-forward","--port=\(rp)","--tunnel-port=\(localVideo)","--video-bit-rate=\(p.bitrate)M","--window-title=scrcpy_ssh · \(p.name) · \(device.model)"]
+                let effectiveSize = maxSizeOverride ?? p.maxSize
+                if effectiveSize > 0 { options.append("--max-size=\(effectiveSize)") }
+                if !p.audio { options.append("--no-audio") }
+                options.append(contentsOf:extraOptions)
+                let startedAt = Date()
+                let videoOutput = OutputBuffer()
+                let video = try process(scrcpy,options,env,c,videoOutput,true);mirror = video.0
+                state("已连接 · \(device.model)",true,c)
+                while video.0.isRunning {
+                    if c.cancelled { video.0.terminate();break }
+                    if !pair.0.isRunning { video.0.terminate();throw ClientError.message("SSH 连接已中断，请重新连接。") }
+                    Thread.sleep(forTimeInterval:0.15)
+                }
+                video.0.waitUntilExit();finishOutput(video.1,videoOutput)
+                return (video.0.terminationStatus,videoOutput.text(),Date().timeIntervalSince(startedAt))
             }
-            video.0.waitUntilExit();finishOutput(video.1,videoOutput)
-            if video.0.terminationStatus != 0 && !c.cancelled { throw ClientError.message("投屏已停止，请查看连接日志。\n"+videoOutput.text().suffix(2500)) }
+
+            func isCodecStartFailure(_ status:Int32,_ out:String,_ elapsed:TimeInterval) -> Bool {
+                return status != 0 && !c.cancelled && elapsed < 20 && (out.contains("MediaCodec$CodecException") || out.contains("Capture/encoding error") || out.contains("Encoder '"))
+            }
+
+            func rebindPlaceholder() throws {
+                let target = "localabstract:scrcpy_ssh_reserved_"+c.id.uuidString.replacingOccurrences(of:"-",with:"")
+                _ = try? remote(p,c,adbCommand+" -s "+shellQuote(device.serial)+" forward tcp:\(rp) "+target,timeout:10)
+            }
+
+            func reclaimBackgroundVideoCodecs() {
+                let deviceScript = """
+                am kill-all >/dev/null 2>&1 || true; \
+                pkill -f 'com.genymobile.scrcpy.Server 1.19-ws' >/dev/null 2>&1 || true; \
+                fg=$(dumpsys window 2>/dev/null | sed -n 's/.*mCurrentFocus=Window{[^ ]* [^ ]* \\([^\\/ }]*\\).*/\\1/p' | head -n 1); \
+                pids=$(dumpsys media.resource_manager 2>/dev/null | awk '/^    Pid:/ {pid=$2} /video-codec/ && pid {print pid}' | sort -u); \
+                for pid in $pids; do \
+                  line=$(ps -A -o PID,USER,NAME 2>/dev/null | awk -v p="$pid" '$1==p {print $2" "$3}'); \
+                  user=${line%% *}; pkg=${line#* }; \
+                  case "$user" in u0_a*) \
+                    if [ -n "$pkg" ] && [ "$pkg" != "$fg" ]; then am force-stop "$pkg" >/dev/null 2>&1 || true; fi ;; \
+                  esac; \
+                done
+                """
+                _ = try? remote(p,c,adbCommand+" -s "+shellQuote(device.serial)+" shell "+shellQuote(deviceScript),timeout:12)
+            }
+
+            var (status,output,elapsed) = try runMirror([])
+            if isCodecStartFailure(status,output,elapsed) {
+                log("\n检测到安卓设备硬件视频编码器资源繁忙（MediaCodec start failed），正在释放后台空闲编解码器并自动重试…\n",c)
+                reclaimBackgroundVideoCodecs()
+                Thread.sleep(forTimeInterval:0.8)
+                try rebindPlaceholder()
+                (status,output,elapsed) = try runMirror([])
+            }
+            if isCodecStartFailure(status,output,elapsed) {
+                let swSize = (p.maxSize == 0 || p.maxSize > 1200) ? 1200 : p.maxSize
+                log("\n硬件编码器仍不可用，自动切换安卓内置软件编码器（c2.android.avc.encoder）连接…\n",c)
+                try rebindPlaceholder()
+                (status,output,elapsed) = try runMirror(["--video-encoder=c2.android.avc.encoder","--max-fps=30"], maxSizeOverride:swSize)
+                if isCodecStartFailure(status,output,elapsed) {
+                    log("\n尝试兼容软件编码器（OMX.google.h264.encoder）连接…\n",c)
+                    try rebindPlaceholder()
+                    (status,output,elapsed) = try runMirror(["--video-encoder=OMX.google.h264.encoder","--max-fps=30"], maxSizeOverride:swSize)
+                }
+            }
+            if status != 0 && !c.cancelled { throw ClientError.message("投屏已停止，请查看连接日志。\n"+output.suffix(2500)) }
             log("会话已结束，正在清理 SSH 隧道。\n",c)
         } catch {
             if c.cancelled { finalStatus = "已断开" }

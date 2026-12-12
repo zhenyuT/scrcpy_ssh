@@ -1,5 +1,10 @@
 # 版本记录
 
+## 1.3 — 2026-12-11
+
+- 遇到安卓设备硬件视频编码器资源耗尽（`MediaCodec$CodecException: start failed`）时，自动释放后台空闲视频编解码器与残留 `ws-scrcpy` 实例并重试硬件编码。
+- 硬件编码器仍被占满时，自动回退到安卓内置软件编码器（`c2.android.avc.encoder` / `OMX.google.h264.encoder`，限制 30 fps 与 1200 px 上限）保证连接成功。
+
 ## 1.2 — 2026-11-05
 
 - 增加只读端口区，展示系统 SSH 端口及 ADB、投屏的本地到远端映射。
